@@ -1,0 +1,32 @@
+name: Verify duplicate-answer regression with targeted dependencies
+on:
+  push:
+    branches: ['tmp/ci-evals-1864-targeted']
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    env:
+      OPENAI_API_KEY: dummy
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install targeted dependencies
+        run: python -m pip install pytest blobfile lz4 zstandard pydantic openai pyyaml tqdm backoff tiktoken
+      - name: Run formatting tests
+        run: python -m pytest evals/formatting_test.py -q
+      - name: Verify first-matching-answer mutation fails
+        run: |
+          python -c 'from pathlib import Path; p = Path("evals/formatting.py"); s = p.read_text(); old = "p.index(correct_idx)"; assert s.count(old) == 1; p.write_text(s.replace(old, "[answers[j] for j in p].index(answers[correct_idx])"))'
+          set +e
+          python -m pytest evals/formatting_test.py -q -k duplicate_answers > mutation-output.txt 2>&1
+          status=$?
+          set -e
+          cat mutation-output.txt
+          test "$status" -eq 1
+          grep -F 'test_make_abc_shuffle_tracks_correct_index_with_duplicate_answers' mutation-output.txt
+          grep -F "assert 'A' == 'C'" mutation-output.txt
