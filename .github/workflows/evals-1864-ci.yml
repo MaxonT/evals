@@ -1,0 +1,31 @@
+name: Verify duplicate-answer regression
+on:
+  push:
+    branches: ['tmp/ci-evals-1864-duplicates']
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OPENAI_API_KEY: dummy
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.9'
+      - name: Install repository dependencies
+        run: python -m pip install -e .
+      - name: Test unchanged formatter
+        run: python -m pytest evals/formatting_test.py -q
+      - name: Check the duplicate-answer mutation fails
+        run: |
+          python -c 'from pathlib import Path; p = Path("evals/formatting.py"); s = p.read_text(); old = "p.index(correct_idx)"; assert s.count(old) == 1; p.write_text(s.replace(old, "[answers[j] for j in p].index(answers[correct_idx])"))'
+          set +e
+          python -m pytest evals/formatting_test.py -q -k duplicate_answers > mutation-output.txt 2>&1
+          status=$?
+          set -e
+          cat mutation-output.txt
+          test "$status" -eq 1
+          grep -F 'test_make_abc_shuffle_tracks_correct_index_with_duplicate_answers' mutation-output.txt
